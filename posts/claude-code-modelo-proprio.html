@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Trocando o motor do Claude Code — Jean Habib</title>
+  <meta name="description" content="Rodar o Claude Code com Gemini ou um modelo local, mantendo skills e agentes. Os dois erros que aparecem e como saem.">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <meta property="og:title" content="Trocando o motor do Claude Code">
+  <meta property="og:description" content="Rodar o Claude Code com Gemini ou um modelo local, mantendo skills e agentes. Os dois erros que aparecem e como saem.">
+  <meta property="og:url" content="https://jeanhabib.github.io/posts/claude-code-modelo-proprio.html">
+  <meta property="og:type" content="article">
+  <meta name="twitter:card" content="summary">
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: { brand: '#ff6b35', 'brand-dark': '#e55a2b', cream: '#f8f5f0', dark: '#1a1a1a' },
+          fontFamily: { heading: ['"Space Grotesk"', 'sans-serif'], body: ['Inter', 'sans-serif'] },
+        },
+      },
+    }
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Inter', sans-serif; color: #1a1a1a; }
+    h1, h2, h3 { font-family: 'Space Grotesk', sans-serif; }
+    pre { overflow-x: auto; }
+    .prose p { margin-bottom: 1.1rem; line-height: 1.75; }
+    .prose h2 { margin-top: 2.75rem; margin-bottom: 1rem; }
+  </style>
+</head>
+<body class="bg-cream">
+
+  <main class="max-w-2xl mx-auto px-6 py-16 md:py-24">
+
+    <a href="../" class="inline-flex items-center gap-2 text-sm text-gray-500 hover:text-brand transition mb-12">
+      <span>←</span> Jean Habib
+    </a>
+
+    <article class="prose">
+      <p class="text-brand font-semibold text-xs tracking-[0.2em] uppercase mb-3">08 de setembro de 2026</p>
+      <h1 class="font-heading font-bold text-3xl md:text-4xl leading-tight mb-6">Trocando o motor do Claude Code</h1>
+
+      <p class="text-xl text-gray-700 leading-relaxed mb-10">Meu consumo semanal estava perto do teto numa segunda-feira. Precisava continuar, nem que fosse mais devagar. A saída não é trocar de ferramenta — é trocar o motor e manter o carro.</p>
+
+      <h2 class="font-heading font-bold text-2xl">Por que não trocar de ferramenta</h2>
+      <p>O primeiro conselho que você acha na internet é migrar para outro CLI quando os créditos acabam. Isso joga fora o que interessa: as skills, os subagentes, o gate de qualidade, os anti-patterns. No meu caso é onde mora o processo inteiro, não um detalhe de conforto.</p>
+      <p>O Claude Code aceita apontar para outro endereço. Basta que do outro lado exista algo que fale a API Messages da Anthropic.</p>
+
+      <h2 class="font-heading font-bold text-2xl">O erro comum: apontar direto para o Ollama</h2>
+      <p>A receita que circula é esta:</p>
+      <pre class="bg-dark text-gray-100 rounded-xl p-4 text-sm mb-6"><code>export ANTHROPIC_BASE_URL="http://localhost:11434/v1"</code></pre>
+      <p>Não funciona, e o motivo é de formato. O Claude Code fala <span class="font-semibold">Anthropic Messages</span>. O <code class="text-sm bg-gray-200 px-1.5 py-0.5 rounded">/v1</code> do Ollama é compatível com <span class="font-semibold">OpenAI</span>. São protocolos diferentes: o cliente monta <code class="text-sm bg-gray-200 px-1.5 py-0.5 rounded">/v1/messages</code> e o corpo da requisição não bate com o que o servidor espera.</p>
+      <p>Precisa de um tradutor no meio.</p>
+
+      <h2 class="font-heading font-bold text-2xl">O que funciona</h2>
+      <p>Um proxy LiteLLM em container, expondo o formato Anthropic e roteando para o que você quiser — nuvem ou local, na mesma configuração.</p>
+      <pre class="bg-dark text-gray-100 rounded-xl p-4 text-sm mb-6"><code>model_list:
+  - model_name: gemini-flash
+    litellm_params:
+      model: gemini/gemini-flash-latest
+      api_key: os.environ/GEMINI_API_KEY
+
+  - model_name: local-qwen
+    litellm_params:
+      model: openai/qwen2.5-coder:7b
+      api_base: os.environ/LOCAL_API_BASE
+      api_key: os.environ/LOCAL_API_KEY
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY</code></pre>
+      <p>A chave mestra você inventa — é só a senha do proxy, não vem de ninguém. Depois:</p>
+      <pre class="bg-dark text-gray-100 rounded-xl p-4 text-sm mb-6"><code>export ANTHROPIC_BASE_URL=http://localhost:4000
+export ANTHROPIC_AUTH_TOKEN=&lt;sua chave mestra&gt;
+claude --model gemini-flash</code></pre>
+
+      <h2 class="font-heading font-bold text-2xl">Dois erros que você vai bater</h2>
+
+      <h3 class="font-heading font-bold text-lg mt-8 mb-2">1. <code class="text-base bg-gray-200 px-1.5 py-0.5 rounded">No connected db</code></h3>
+      <p>O container não recarregou o arquivo de variáveis. Quando a chave que você manda não bate com a que o proxy conhece, ele tenta procurar num banco que não existe, e a mensagem não diz nada sobre isso. Recrie o container em vez de reiniciar.</p>
+
+      <h3 class="font-heading font-bold text-lg mt-8 mb-2">2. <code class="text-base bg-gray-200 px-1.5 py-0.5 rounded">Function call is missing a thought_signature</code></h3>
+      <p>Esse é o interessante, e é o que me fez escrever isto. Os modelos Gemini 3 produzem uma assinatura do próprio raciocínio junto de cada chamada de ferramenta, e exigem que ela volte na rodada seguinte. Se o tradutor no meio não preserva a assinatura, a primeira chamada de ferramenta funciona e a <span class="font-semibold">segunda</span> falha com erro 400.</p>
+      <p>Num agente de código isso significa: ele lê um arquivo e morre.</p>
+      <p>Tentei desligar o raciocínio do modelo. A conta de tokens caiu de 95 para 1 numa pergunta trivial, prova de que o pensamento sumiu — e o erro continuou, porque a assinatura acompanha a chamada de ferramenta, não o raciocínio visível. Tentei descer para a família 2.5, que não tem esse mecanismo: <span class="font-semibold">404</span> em todas, já retiradas para chaves novas.</p>
+      <p>A saída era a versão do tradutor. A imagem marcada como estável perde a assinatura; a imagem mais recente preserva. Uma linha:</p>
+      <pre class="bg-dark text-gray-100 rounded-xl p-4 text-sm mb-6"><code>- image: ghcr.io/berriai/litellm:main-stable
++ image: ghcr.io/berriai/litellm:main-latest</code></pre>
+      <p>Testado com o ciclo completo: chamada de ferramenta, resultado de volta, resposta final. Passa.</p>
+
+      <h2 class="font-heading font-bold text-2xl">O que dá para esperar de cada motor</h2>
+      <p>Um modelo local de 7B não sustenta trabalho agêntico de verdade. O que quebra primeiro não é a qualidade do código — é a confiabilidade de chamar ferramenta com o argumento certo, dezenas de vezes seguidas, sem inventar caminho. Ele serve para arquivo único, boilerplate, esqueleto de teste, mensagem de commit.</p>
+      <p>O Gemini na camada gratuita sustenta bem mais, e o contexto grande resolve justamente o caso em que o local falha. Tem dois custos que não são financeiros: limite de requisições por minuto, que um laço agêntico consome rápido, e o fato de que a camada gratuita usa seus prompts para treinar. Se o que você manda inclui código de cliente, isso é uma decisão de negócio, não de configuração.</p>
+
+      <h2 class="font-heading font-bold text-2xl">O que fica</h2>
+      <p>O padrão de apontar o Claude Code para um proxy está documentado. O erro da assinatura de raciocínio também aparece, mas na versão vizinha do problema: gente trocando de provedor no meio da conversa, com assinaturas de um modelo chegando a outro. Não achei escrito o caso simples — provedor único, tradutor perdendo a assinatura entre turnos, resolvido por versão da imagem.</p>
+      <p>Fica aqui, então. Se você caiu neste post procurando o erro exato, era isso.</p>
+    </article>
+
+    <footer class="border-t border-gray-200 mt-16 pt-8 text-xs text-gray-500">
+      <p>&copy; 2026 Jean Habib.</p>
+    </footer>
+
+  </main>
+
+</body>
+</html>
